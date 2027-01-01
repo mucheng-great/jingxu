@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { imageCharge, priceLabel, videoCharge, IMAGE_MODEL, VIDEO_MODEL } from "@/lib/drama/account";
 import { shotGenBrief } from "@/lib/drama/gen-brief";
 import { generateShotStill, startShotClip, takeShotClip } from "@/lib/drama/generate";
@@ -10,7 +10,7 @@ import { Button, Dialog, Field, Notice, areaClass, inputClass } from "./ui";
 
 const BEATS: Beat[] = ["起", "承", "转", "收"];
 
-export function ShotPanel({ project, shot, onOpenAsset }: { project: Project; shot: Shot | null; onOpenAsset?: (focus: "cast" | "props" | "scenes") => void }) {
+export function ShotPanel({ project, shot, onOpenAsset, onJump, genAsk = 0 }: { project: Project; shot: Shot | null; onOpenAsset?: (focus: "cast" | "props" | "scenes") => void; onJump?: (field: string) => void; genAsk?: number }) {
   const desk = useDesk();
   if (!shot) {
     return (
@@ -46,11 +46,11 @@ export function ShotPanel({ project, shot, onOpenAsset }: { project: Project; sh
         <Button variant="line" onClick={() => desk.moveShot(project.id, shot.id, 1)}>下移</Button>
         <Button variant="danger" onClick={() => desk.deleteShot(project.id, shot.id)}>删除这镜</Button>
       </div>
-      <GenerateBox project={project} shot={shot} index={index} />
+      <GenerateBox project={project} shot={shot} index={index} genAsk={genAsk} />
       <Field label="时长（秒）">
-        <input className={inputClass} type="number" min={0.5} max={60} step={0.5} value={shot.duration} onChange={(event) => desk.updateShot(project.id, shot.id, { duration: Number(event.target.value) })} />
+        <input id="field-duration" className={inputClass} type="number" min={0.5} max={60} step={0.5} value={shot.duration} onChange={(event) => desk.updateShot(project.id, shot.id, { duration: Number(event.target.value) })} />
       </Field>
-      <div>
+      <div id="field-beat" tabIndex={-1} className="outline-none">
         <p className="mb-1 text-sm text-muted">起承转收</p>
         <div className="flex flex-wrap gap-2">
           {BEATS.map((beat) => (
@@ -61,7 +61,7 @@ export function ShotPanel({ project, shot, onOpenAsset }: { project: Project; sh
         </div>
       </div>
       <Field label="场景库" hint="场景说明只写地点，不写这一镜的动作。">
-        <select className={inputClass} value={shot.sceneId ?? ""} onChange={(event) => desk.updateShot(project.id, shot.id, { sceneId: event.target.value || null })}>
+        <select id="field-scene" className={inputClass} value={shot.sceneId ?? ""} onChange={(event) => desk.updateShot(project.id, shot.id, { sceneId: event.target.value || null })}>
           <option value="">从场景库选</option>
           {project.scenes.map((scene) => (
             <option key={scene.id} value={scene.id}>
@@ -71,13 +71,13 @@ export function ShotPanel({ project, shot, onOpenAsset }: { project: Project; sh
         </select>
       </Field>
       <Field label="表情">
-        <input className={inputClass} value={shot.expression} onChange={(event) => desk.updateShot(project.id, shot.id, { expression: event.target.value })} />
+        <input id="field-expression" className={inputClass} value={shot.expression} onChange={(event) => desk.updateShot(project.id, shot.id, { expression: event.target.value })} />
       </Field>
       <Field label="动机">
-        <input className={inputClass} value={shot.motivation} onChange={(event) => desk.updateShot(project.id, shot.id, { motivation: event.target.value })} />
+        <input id="field-motivation" className={inputClass} value={shot.motivation} onChange={(event) => desk.updateShot(project.id, shot.id, { motivation: event.target.value })} />
       </Field>
       <Field label="动作">
-        <textarea className={areaClass} value={shot.action} onChange={(event) => desk.updateShot(project.id, shot.id, { action: event.target.value })} />
+        <textarea id="field-action" className={areaClass} value={shot.action} onChange={(event) => desk.updateShot(project.id, shot.id, { action: event.target.value })} />
       </Field>
       <label className="flex min-h-11 items-center gap-3 text-sm">
         <input type="checkbox" checked={shot.conflict} onChange={(event) => desk.updateShot(project.id, shot.id, { conflict: event.target.checked })} />
@@ -89,10 +89,10 @@ export function ShotPanel({ project, shot, onOpenAsset }: { project: Project; sh
         </Field>
       ) : null}
       <Field label="首帧" hint={shot.bridge ? "这镜承接上一镜尾帧。" : "不承接时，写成和上一镜尾帧一样。"}>
-        <input className={inputClass} value={shot.bridge ? head : shot.head} readOnly={shot.bridge} onChange={(event) => desk.updateShot(project.id, shot.id, { head: event.target.value })} />
+        <input id="field-head" className={inputClass} value={shot.bridge ? head : shot.head} readOnly={shot.bridge} onChange={(event) => desk.updateShot(project.id, shot.id, { head: event.target.value })} />
       </Field>
       <Field label="尾帧">
-        <input className={inputClass} value={shot.tail} onChange={(event) => desk.updateShot(project.id, shot.id, { tail: event.target.value })} />
+        <input id="field-tail" className={inputClass} value={shot.tail} onChange={(event) => desk.updateShot(project.id, shot.id, { tail: event.target.value })} />
       </Field>
       {index > 0 ? (
         <>
@@ -135,12 +135,12 @@ export function ShotPanel({ project, shot, onOpenAsset }: { project: Project; sh
           desk.updateShot(project.id, shot.id, { propIds });
         }}
       />
-      <GapNote project={project} index={index} />
+      <GapNote project={project} index={index} onJump={onJump} />
     </div>
   );
 }
 
-function GenerateBox({ project, shot, index }: { project: Project; shot: Shot; index: number }) {
+function GenerateBox({ project, shot, index, genAsk }: { project: Project; shot: Shot; index: number; genAsk: number }) {
   const desk = useDesk();
   const brief = shotGenBrief(project, index);
   const [message, setMessage] = useState("");
@@ -153,6 +153,11 @@ function GenerateBox({ project, shot, index }: { project: Project; shot: Shot; i
   const asking = pending === "video" ? videoPrice : imagePrice;
   const left = pending === "video" ? account.left.video : account.left.image;
   const model = pending === "video" ? VIDEO_MODEL : IMAGE_MODEL;
+  const sceneMissing = brief.slots.some((slot) => slot.group === "场景" && slot.state === "missing");
+
+  useEffect(() => {
+    if (genAsk > 0) setPending("image");
+  }, [genAsk]);
 
   async function still() {
     if (!account.ready || account.error) {
@@ -315,7 +320,7 @@ function GenerateBox({ project, shot, index }: { project: Project; shot: Shot; i
               disabled={!account.ready || !!account.error || asking.amount > left}
               onClick={() => void (pending === "video" ? clip() : still())}
             >
-              确认提交
+              {sceneMissing ? "缺场景，仍然提交" : "确认提交"}
             </Button>
           </div>
         </div>
@@ -324,13 +329,33 @@ function GenerateBox({ project, shot, index }: { project: Project; shot: Shot; i
   );
 }
 
-export function GapNote({ project, index }: { project: Project; index: number }) {
+export function GapNote({ project, index, onJump }: { project: Project; index: number; onJump?: (field: string) => void }) {
   const gaps = shotGaps(project, index);
   const [open, setOpen] = useState(false);
   if (!gaps.required.length && !gaps.optional.length) return <Notice>必填齐了，可以送检。</Notice>;
   return (
     <div className="grid gap-2">
-      {gaps.required.length ? <Notice>必填：{gaps.required.join("")}</Notice> : <Notice>必填齐了。</Notice>}
+      {gaps.required.length ? (
+        <div className="grid gap-1 rounded-xl bg-paper px-3 py-2 ring-1 ring-line">
+          <p className="text-sm text-muted">必填</p>
+          {gaps.required.map((item) => {
+            const field = gapField(item);
+            return (
+              <button
+                key={item}
+                type="button"
+                className="min-h-11 text-left text-sm text-cinnabar underline disabled:no-underline"
+                disabled={!field}
+                onClick={() => field && onJump?.(field)}
+              >
+                {item}
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        <Notice>必填齐了。</Notice>
+      )}
       {gaps.optional.length ? (
         <>
           <button type="button" className="min-h-11 text-left text-sm text-cinnabar" onClick={() => setOpen((value) => !value)}>
@@ -341,6 +366,19 @@ export function GapNote({ project, index }: { project: Project; index: number })
       ) : null}
     </div>
   );
+}
+
+function gapField(text: string) {
+  if (text.includes("时长")) return "field-duration";
+  if (text.includes("表情")) return "field-expression";
+  if (text.includes("动机")) return "field-motivation";
+  if (text.includes("动作")) return "field-action";
+  if (text.includes("起承")) return "field-beat";
+  if (text.includes("场景")) return "field-scene";
+  if (text.includes("钩子")) return "field-hook";
+  if (text.includes("尾帧")) return "field-tail";
+  if (text.includes("首帧")) return "field-head";
+  return "";
 }
 
 function ChipRow({

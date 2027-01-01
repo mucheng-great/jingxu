@@ -89,7 +89,7 @@ export function VoicePanel({ project, shot }: { project: Project; shot: Shot | n
       const glued = glueCue({ ...line, audioDataUrl: dataUrl, audioDuration: measured || 1, audioFrom: "tts", audioAt: line.subIn }, shot!.duration);
       desk.updateLine(project.id, shot!.id, line.id, glued);
       await desk.reloadAccount();
-      setMessage(`${fixedVoiceLabel(speaker.voice)}已写入这句，导出成片会把这条合成音混进去。全片 ${formatFilm(origin + glued.subIn)}。预览仍是静音，先点播放再点有声。`);
+      setMessage(`${fixedVoiceLabel(speaker.voice)}已写入这句，导出成片会把这条合成音混进去。全片 ${formatFilm(origin + glued.subIn)}。预览仍是静音，先点播放再点「打开声音」。`);
     } catch {
       setMessage("配音没合成成。");
     } finally {

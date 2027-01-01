@@ -22,9 +22,9 @@ export function QcPanel({ project, shot, onJump }: { project: Project; shot: Sho
       </Field>
       {message ? <Notice>{message}</Notice> : null}
       <div className="flex flex-wrap gap-2">
-        <Button onClick={() => setMessage(desk.setQc(project.id, shot.id, "passed", "") || "这镜通过了。")}> 通过</Button>
-        <Button variant="danger" onClick={() => setMessage(desk.setQc(project.id, shot.id, "rejected", note) || "已打回。")}> 打回</Button>
-        <Button variant="line" onClick={() => setMessage(desk.setQc(project.id, shot.id, "pending", "") || "改回待检。")}> 改回待检</Button>
+        <Button onClick={() => setMessage(desk.setQc(project.id, shot.id, "passed", "") || "这镜通过了。")}>通过</Button>
+        <Button variant="danger" onClick={() => setMessage(desk.setQc(project.id, shot.id, "rejected", note) || "已打回。")}>打回</Button>
+        <Button variant="line" onClick={() => setMessage(desk.setQc(project.id, shot.id, "pending", "") || "改回待检。")}>改回待检</Button>
       </div>
     </div>
   );

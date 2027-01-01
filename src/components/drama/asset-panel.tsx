@@ -54,7 +54,7 @@ function Cast({ project }: { project: Project }) {
     <div className="grid gap-3">
       <div className="flex gap-2">
         <input className={inputClass} value={name} placeholder="角色名" onChange={(event) => setName(event.target.value)} />
-        <Button onClick={() => { const error = desk.addCharacter(project.id, name); setMessage(error); if (!error) setName(""); }}>加入</Button>
+        <Button className="shrink-0 whitespace-nowrap" onClick={() => { const error = desk.addCharacter(project.id, name); setMessage(error); if (!error) setName(""); }}>加入</Button>
       </div>
       {message ? <Notice>{message}</Notice> : null}
       {project.characters.map((character) => (
@@ -109,7 +109,7 @@ function Props({ project }: { project: Project }) {
     <div className="grid gap-3">
       <div className="flex gap-2">
         <input className={inputClass} value={name} placeholder="道具名" onChange={(event) => setName(event.target.value)} />
-        <Button onClick={() => { const error = desk.addProp(project.id, name); setMessage(error); if (!error) setName(""); }}>加入</Button>
+        <Button className="shrink-0 whitespace-nowrap" onClick={() => { const error = desk.addProp(project.id, name); setMessage(error); if (!error) setName(""); }}>加入</Button>
       </div>
       {message ? <Notice>{message}</Notice> : null}
       {project.props.map((prop) => {
@@ -180,18 +180,23 @@ function Scenes({ project }: { project: Project }) {
           <Field label="说明">
             <textarea className={areaClass} value={scene.note} disabled={scene.locked} onChange={(event) => desk.updateScene(project.id, scene.id, { note: event.target.value })} />
           </Field>
-          {scene.imageDataUrl ? <img src={scene.imageDataUrl} alt="" className="aspect-video w-full rounded-lg object-cover" /> : <p className="text-sm text-muted">还没有场景图。没图不能锁。</p>}
+          {scene.imageDataUrl ? <img src={scene.imageDataUrl} alt="" className="aspect-video w-full rounded-lg object-cover" /> : <p className="text-sm text-muted">还没有场景图。</p>}
           <Upload
             label={scene.locked ? "场景图已锁" : "上传场景图"}
             disabled={scene.locked}
             onFile={(file) => { void compressImage(file).then((imageDataUrl) => setMessage(desk.updateScene(project.id, scene.id, { imageDataUrl }))).catch(() => setMessage("这张图读不了。")); }}
           />
           <p className="text-sm text-muted">用在 {sceneUsage(project, scene.id)} 镜</p>
-          <div className="flex flex-wrap gap-2">
-            <Button variant={scene.locked ? "ink" : "line"} onClick={() => setMessage(desk.updateScene(project.id, scene.id, { locked: !scene.locked }))}>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant={scene.locked ? "ink" : "line"}
+              disabled={!scene.imageDataUrl && !scene.locked}
+              onClick={() => setMessage(desk.updateScene(project.id, scene.id, { locked: !scene.locked }))}
+            >
               {scene.locked ? <Lock className="size-4" /> : <LockOpen className="size-4" />}
               {scene.locked ? "解锁场景" : "锁定场景"}
             </Button>
+            {!scene.imageDataUrl ? <p className="text-sm text-muted">没图不能锁</p> : null}
             <Button variant="ghost" onClick={() => desk.deleteScene(project.id, scene.id)}>移出场景库</Button>
           </div>
         </article>
