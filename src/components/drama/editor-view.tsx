@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ChevronLeft } from "lucide-react";
 import { useClock } from "@/lib/drama/clock";
@@ -34,6 +34,26 @@ export function EditorView({ projectId }: { projectId: string }) {
   const [importing, setImporting] = useState(false);
   const [notice, setNotice] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [genAsk, setGenAsk] = useState(0);
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const [tabMore, setTabMore] = useState(false);
+
+  useEffect(() => {
+    const el = tabsRef.current;
+    if (!el) return;
+    const measure = () => {
+      const narrow = window.innerWidth <= 399;
+      const more = el.scrollWidth - el.scrollLeft - el.clientWidth > 8;
+      setTabMore(narrow && more);
+    };
+    measure();
+    el.addEventListener("scroll", measure, { passive: true });
+    window.addEventListener("resize", measure);
+    return () => {
+      el.removeEventListener("scroll", measure);
+      window.removeEventListener("resize", measure);
+    };
+  }, [tab, projectId, desk.booted]);
 
   useEffect(() => {
     const clock = useClock.getState();
@@ -74,6 +94,21 @@ export function EditorView({ projectId }: { projectId: string }) {
     }
   }
 
+  function revealTab(id: string) {
+    if (window.innerWidth > 399) return;
+    window.setTimeout(() => document.getElementById(`tab-${id}`)?.scrollIntoView({ inline: "nearest", block: "nearest" }), 0);
+  }
+
+  function jumpField(field: string) {
+    setTab("shot");
+    revealTab("shot");
+    window.setTimeout(() => {
+      const el = document.getElementById(field);
+      el?.scrollIntoView({ block: "center" });
+      if (el instanceof HTMLElement) el.focus();
+    }, 40);
+  }
+
   return (
     <main className="mx-auto min-h-dvh w-full max-w-6xl">
       <div className="flex items-center gap-2 px-3 pt-3">
@@ -85,19 +120,30 @@ export function EditorView({ projectId }: { projectId: string }) {
       </div>
       <div className="px-4 pb-2">
         <input aria-label="封面标题" className="w-full bg-transparent font-serif text-3xl text-balance outline-none" value={project.coverTitle} onChange={(event) => desk.updateMeta(project.id, { coverTitle: event.target.value })} />
-        <input aria-label="前三秒钩子" className="mt-1 w-full bg-transparent text-sm text-muted outline-none" placeholder="前 3 秒钩子" value={project.hook} onChange={(event) => desk.updateMeta(project.id, { hook: event.target.value })} />
+        <input id="field-hook" aria-label="前三秒钩子" className="mt-1 w-full bg-transparent text-sm text-muted outline-none" placeholder="前 3 秒钩子" value={project.hook} onChange={(event) => desk.updateMeta(project.id, { hook: event.target.value })} />
       </div>
       <QuotaBar />
       <div className="lg:grid lg:grid-cols-[minmax(18rem,26rem)_minmax(0,1fr)] lg:items-start">
         <div className="lg:sticky lg:top-0">
-          <Player project={project} editId={editId} onPick={pick} onFollow={setEditId} onGenerate={() => { setTab("shot"); window.setTimeout(() => document.getElementById("gen-box")?.scrollIntoView({ block: "nearest" }), 40); }} />
+          <Player
+            project={project}
+            editId={editId}
+            onPick={pick}
+            onFollow={setEditId}
+            onGenerate={(shotId) => {
+              setEditId(shotId);
+              setTab("shot");
+              setGenAsk((value) => value + 1);
+              revealTab("shot");
+            }}
+          />
         </div>
         <section className="min-w-0 px-4 pb-16">
-          <div className="sticky top-0 z-10 -mx-4 flex gap-1.5 overflow-x-auto bg-paper px-4 py-2 [scrollbar-width:none]">
+          <div ref={tabsRef} className={`sticky top-0 z-10 -mx-4 flex gap-1.5 overflow-x-auto bg-paper px-4 py-2 [scrollbar-width:none] ${tabMore ? "tab-fade" : ""}`}>
             {TABS.map(([id, label]) => (
-              <Button key={id} className="shrink-0 whitespace-nowrap px-3 text-[13px]" variant={tab === id ? "ink" : "line"} onClick={() => setTab(id)}>{label}</Button>
+              <Button id={`tab-${id}`} key={id} className="shrink-0 whitespace-nowrap px-3 text-[13px]" variant={tab === id ? "ink" : "line"} onClick={() => { setTab(id); revealTab(id); }}>{label}</Button>
             ))}
-            <Button className="shrink-0 whitespace-nowrap px-3 text-[13px]" variant="line" onClick={() => setImporting(true)}>导入</Button>
+            <Button id="tab-import" className="shrink-0 whitespace-nowrap px-3 text-[13px]" variant="line" onClick={() => { setImporting(true); revealTab("import"); }}>导入</Button>
           </div>
           {notice ? <div className="mb-3"><Notice>{notice}</Notice></div> : null}
           {tab === "shot" ? (
@@ -107,12 +153,15 @@ export function EditorView({ projectId }: { projectId: string }) {
               onOpenAsset={(focus) => {
                 setAssetFocus(focus);
                 setTab("asset");
+                revealTab("asset");
                 window.setTimeout(() => document.getElementById(`asset-${focus}`)?.scrollIntoView({ block: "nearest" }), 40);
               }}
+              onJump={jumpField}
+              genAsk={genAsk}
             />
           ) : null}
           {tab === "voice" ? <VoicePanel project={project} shot={shot} /> : null}
-          {tab === "qc" ? <QcPanel project={project} shot={shot} /> : null}
+          {tab === "qc" ? <QcPanel project={project} shot={shot} onJump={jumpField} /> : null}
           {tab === "asset" ? <AssetPanel project={project} focus={assetFocus} /> : null}
           {tab === "export" ? <ExportPanel project={project} /> : null}
           <div className="mt-8">
