@@ -27,7 +27,7 @@ export function Player({
   editId: string;
   onPick: (id: string) => void;
   onFollow: (id: string) => void;
-  onGenerate?: () => void;
+  onGenerate?: (shotId: string) => void;
 }) {
   const time = useClock((state) => state.time);
   const playing = useClock((state) => state.playing);
@@ -54,6 +54,17 @@ export function Player({
     audioRef.current.forEach((audio) => audio.pause());
     clipsRef.current.forEach((video) => video.pause());
   }, [project.id]);
+
+  useEffect(() => {
+    if (playing || editId === "cover") return;
+    const index = project.shots.findIndex((shot) => shot.id === editId);
+    if (index < 0) return;
+    const locatedNow = locate(project, time);
+    if (locatedNow.kind === "shot" && locatedNow.index === index) return;
+    const duration = project.shots[index]?.duration ?? 0;
+    if (!(duration > 0)) return;
+    useClock.getState().setTime(shotStart(project, index) + Math.min(0.02, duration / 2));
+  }, [playing, editId, project, time]);
 
   useEffect(() => {
     let cancel = false;
@@ -141,11 +152,21 @@ export function Player({
     });
   }
 
+  function shownTime() {
+    if (playing || editId === "cover") return editId === "cover" && !playing ? 0 : time;
+    const index = project.shots.findIndex((shot) => shot.id === editId);
+    if (index < 0) return time;
+    const locatedNow = locate(project, time);
+    if (locatedNow.kind === "shot" && locatedNow.index === index) return time;
+    const duration = project.shots[index]?.duration || 1;
+    return shotStart(project, index) + Math.min(0.02, duration / 2);
+  }
+
   useEffect(() => {
     if (playing) return;
-    draw(time);
+    draw(shownTime());
     audioRef.current.forEach((audio) => audio.pause());
-  }, [playing, time, burn, tick, muted, project]);
+  }, [playing, time, burn, tick, muted, project, editId]);
 
   useEffect(() => {
     if (!playing) return;
@@ -176,7 +197,7 @@ export function Player({
     return () => cancelAnimationFrame(frame);
   }, [playing]);
 
-  const located = locate(project, time);
+  const located = locate(project, shownTime());
   const liveShot = located.kind === "shot" ? project.shots[located.index] : null;
   const bare = !!liveShot && !liveShot.stillDataUrl && !liveShot.clipDataUrl;
   const caption = located.kind === "opening" ? `${project.coverTitle}。${project.hook}` : activeLine(project.shots[located.index], located.time)?.text || "";
@@ -190,7 +211,7 @@ export function Player({
           <button
             type="button"
             className="absolute bottom-4 left-1/2 min-h-11 -translate-x-1/2 rounded-xl bg-cinnabar px-4 text-sm font-medium text-on-cinnabar"
-            onClick={onGenerate}
+            onClick={() => liveShot && onGenerate?.(liveShot.id)}
           >
             生成这一镜
           </button>
@@ -232,7 +253,7 @@ export function Player({
           }}
         >
           {muted ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}
-          {muted ? "静音" : "有声"}
+          {muted ? "打开声音" : "关闭声音"}
         </Button>
         <span className="tabular-nums text-sm text-muted">
           {formatClock(time)} / {formatClock(total)}
@@ -241,10 +262,10 @@ export function Player({
       {muted ? (
         <div className="w-full max-w-md rounded-2xl border border-cinnabar bg-card px-3 py-3 text-sm text-pretty">
           <p className="font-medium text-cinnabar">现在是静音，不是没有配音。</p>
-          <p className="mt-1">先点「播放」，再点「有声」。打开片子不会自己出声。</p>
+          <p className="mt-1">先点「播放」，再点「打开声音」。打开片子不会自己出声。</p>
         </div>
       ) : (
-        <p className="w-full max-w-md text-sm text-muted">有声播放中。暂停会停掉配音。</p>
+        <p className="w-full max-w-md text-sm text-muted">声音开着。点「关闭声音」就回到静音。暂停会停掉配音。</p>
       )}
       <div className="flex w-full gap-2 overflow-x-auto pb-1">
         <Strip active={editId === "cover"} label="封面" detail={project.hook.trim() ? "钩子" : "标题"} onClick={() => onPick("cover")} />
