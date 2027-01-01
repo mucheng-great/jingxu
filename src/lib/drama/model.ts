@@ -1,4 +1,5 @@
 import type {
+  AudioFrom,
   Beat,
   Character,
   GenRecord,
@@ -648,7 +649,7 @@ export function cueCount(project: Project) {
   return project.shots.reduce((sum, shot) => sum + shot.lines.filter((line) => line.text.trim()).length, 0);
 }
 
-export type TrackSource = "合成女声" | "合成男声" | "自录" | "无声";
+export type TrackSource = "合成女声" | "合成男声" | "自录" | "上传" | "无声";
 
 export type AudioTrack = {
   shot: number;
@@ -665,6 +666,7 @@ export function audioTracks(project: Project): AudioTrack[] {
       const speaker = project.characters.find((character) => character.id === line.speakerId);
       let source: TrackSource = "无声";
       if (line.audioFrom === "mic" && line.audioDataUrl) source = "自录";
+      else if (line.audioFrom === "file" && line.audioDataUrl) source = "上传";
       else if (line.audioFrom === "tts" && line.audioDataUrl) source = speaker?.voice === "male" ? "合成男声" : "合成女声";
       rows.push({ shot: index + 1, speaker: speaker?.name || "未指定", source, text: line.text.trim() });
     }
@@ -674,7 +676,7 @@ export function audioTracks(project: Project): AudioTrack[] {
 
 export function audioDigest(tracks: AudioTrack[]) {
   if (!tracks.length) return "这一版没有台词音轨。";
-  const groups: TrackSource[] = ["合成女声", "合成男声", "自录", "无声"];
+  const groups: TrackSource[] = ["合成女声", "合成男声", "自录", "上传", "无声"];
   const parts = groups
     .map((source) => {
       const shots = [...new Set(tracks.filter((track) => track.source === source).map((track) => track.shot))];
@@ -682,6 +684,28 @@ export function audioDigest(tracks: AudioTrack[]) {
     })
     .filter(Boolean);
   return parts.join("。");
+}
+
+export function audioFromLabel(from: AudioFrom) {
+  if (from === "tts") return "合成声";
+  if (from === "mic") return "自录";
+  if (from === "file") return "上传";
+  return "还没有声音";
+}
+
+export function clipSpanNote(clipSeconds: number, shotSeconds: number) {
+  if (!(clipSeconds > 0) || !(shotSeconds > 0)) return "";
+  if (clipSeconds > shotSeconds + 0.15) return `片段 ${clipSeconds.toFixed(1)} 秒，长于这一镜 ${shotSeconds} 秒。导出会裁到分镜时长。`;
+  if (clipSeconds + 0.15 < shotSeconds) return `片段 ${clipSeconds.toFixed(1)} 秒，短于这一镜 ${shotSeconds} 秒。播完停在最后一帧。`;
+  return "";
+}
+
+export function unpicturedShots(project: Project) {
+  const rows: number[] = [];
+  project.shots.forEach((shot, index) => {
+    if (!shot.stillDataUrl && !shot.clipDataUrl) rows.push(index + 1);
+  });
+  return rows;
 }
 
 export function conflictGaps(project: Project) {
@@ -965,7 +989,7 @@ export function sanitizeProjects(raw: unknown): Project[] {
               audioDataUrl: typeof line.audioDataUrl === "string" ? line.audioDataUrl : null,
               audioAt: num(line.audioAt, 0),
               audioDuration: num(line.audioDuration, 0),
-              audioFrom: line.audioFrom === "mic" || line.audioFrom === "tts" ? line.audioFrom : null,
+              audioFrom: line.audioFrom === "mic" || line.audioFrom === "tts" || line.audioFrom === "file" ? line.audioFrom : null,
             });
           }
         }

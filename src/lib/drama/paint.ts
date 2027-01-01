@@ -135,27 +135,36 @@ function paintShot(
   frame?: CanvasImageSource | null,
 ) {
   const shot = project.shots[index];
-  const generated = Boolean(frame || (shot.stillDataUrl && images.get(stillKey(shot.id))));
-  if (!generated) {
+  const stillImage = shot.stillDataUrl ? images.get(stillKey(shot.id)) : undefined;
+  const scene = project.scenes.find((item) => item.id === shot.sceneId);
+  const sceneImage = scene ? images.get(sceneKey(scene.id)) : undefined;
+  if (!frame && !shot.stillDataUrl) {
     ctx.fillStyle = PAPER;
     ctx.fillRect(0, 0, w, h);
     ctx.fillStyle = "#e7d3c4";
     ctx.fillRect(w * 0.12, h * 0.28, w * 0.76, h * 0.28);
-    strokeFill(ctx, `第 ${index + 1} 镜未生成`, w / 2, h * 0.36, {
-      font: `700 ${w * 0.07}px "Songti SC", serif`,
-      fill: INK,
-    });
-    strokeFill(ctx, "还没有这一镜的画面", w / 2, h * 0.44, {
-      font: `600 ${w * 0.04}px "PingFang SC", sans-serif`,
-      fill: CINNABAR,
-    });
-    if (shot.action.trim()) {
-      const fontPx = w * 0.04;
-      ctx.font = `600 ${fontPx}px "PingFang SC", sans-serif`;
-      const lines = wrap(ctx, shot.action.trim(), w * 0.7).slice(0, 2);
-      lines.forEach((line, lineIndex) => {
-        strokeFill(ctx, line, w / 2, h * 0.5 + lineIndex * fontPx * 1.3, { font: `600 ${fontPx}px "PingFang SC", sans-serif`, fill: INK });
+    if (shot.clipDataUrl) {
+      strokeFill(ctx, "片段载入中", w / 2, h * 0.4, {
+        font: `700 ${w * 0.06}px "Songti SC", serif`,
+        fill: INK,
       });
+    } else {
+      strokeFill(ctx, `第 ${index + 1} 镜未生成`, w / 2, h * 0.36, {
+        font: `700 ${w * 0.07}px "Songti SC", serif`,
+        fill: INK,
+      });
+      strokeFill(ctx, "还没有这一镜的画面", w / 2, h * 0.44, {
+        font: `600 ${w * 0.04}px "PingFang SC", sans-serif`,
+        fill: CINNABAR,
+      });
+      if (shot.action.trim()) {
+        const fontPx = w * 0.04;
+        ctx.font = `600 ${fontPx}px "PingFang SC", sans-serif`;
+        const lines = wrap(ctx, shot.action.trim(), w * 0.7).slice(0, 2);
+        lines.forEach((line, lineIndex) => {
+          strokeFill(ctx, line, w / 2, h * 0.5 + lineIndex * fontPx * 1.3, { font: `600 ${fontPx}px "PingFang SC", sans-serif`, fill: INK });
+        });
+      }
     }
     if (burn) {
       const line = activeLine(shot, localTime);
@@ -165,8 +174,7 @@ function paintShot(
   }
   ctx.fillStyle = INK;
   ctx.fillRect(0, 0, w, h);
-  const scene = project.scenes.find((item) => item.id === shot.sceneId);
-  const plate = frame ?? images.get(stillKey(shot.id)) ?? (scene ? images.get(sceneKey(scene.id)) : undefined);
+  const plate = frame ?? stillImage ?? (shot.stillDataUrl ? sceneImage : undefined);
   if (plate) {
     coverImage(ctx, plate, 0, 0, w, h);
     ctx.fillStyle = "rgba(20,18,15,0.16)";

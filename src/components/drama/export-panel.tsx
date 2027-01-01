@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { exportCharge, priceLabel } from "@/lib/drama/account";
-import { audioDigest, audioTracks, cueCount, exportSeconds, formatBytes, formatClock, pacingProblems } from "@/lib/drama/model";
+import { audioDigest, audioTracks, cueCount, exportSeconds, formatBytes, formatClock, pacingProblems, unpicturedShots } from "@/lib/drama/model";
 import { exportCover, exportReel } from "@/lib/drama/export-video";
 import { extensionFor, safeFileName } from "@/lib/drama/media";
 import { buildSrt } from "@/lib/drama/srt";
@@ -22,6 +22,7 @@ export function ExportPanel({ project }: { project: Project }) {
   const charge = exportCharge(seconds);
   const account = desk.account;
   const audio = audioDigest(audioTracks(project));
+  const bare = unpicturedShots(project);
   const pacing = pacingProblems(project);
   const rejected = project.shots.filter((shot) => shot.qc === "rejected");
   const pending = project.shots.filter((shot) => shot.qc === "pending").length;
@@ -47,9 +48,15 @@ export function ExportPanel({ project }: { project: Project }) {
     setBusy(true);
     setProgress(0);
     setReceipt(null);
-    setMessage(burn ? "正在录带大白字的成片…" : "正在录无字幕成片…");
+    setMessage(burn ? "正在录带大白字的 MP4…" : "正在录无字幕 MP4…");
     try {
-      const result = await exportReel({ project, burnSubtitles: burn, signal: abort.signal, onProgress: setProgress });
+      const result = await exportReel({
+        project,
+        burnSubtitles: burn,
+        signal: abort.signal,
+        onProgress: setProgress,
+        onStatus: setMessage,
+      });
       const detail = `来源 ${burn ? "带字幕成片" : "无字幕成片"} · ${result.width}×${result.height} · ${formatBytes(result.blob.size)} · 扣 ${Math.ceil(result.seconds)} 秒 · ${audio}`;
       const spent = await desk.book({
         kind: "export",
@@ -65,7 +72,7 @@ export function ExportPanel({ project }: { project: Project }) {
       }
       download(result.blob, `${safeFileName(title)}-${burn ? "字幕" : "无字幕"}.${extensionFor(result.mime)}`);
       setReceipt({ label: burn ? "带字幕成片" : "无字幕成片", seconds: result.seconds, width: result.width, height: result.height, bytes: result.blob.size, audio });
-      setMessage("成片已开始下载。合成配音和自录都混在这一条音轨里。");
+      setMessage("成片已开始下载。合成声、自录和上传的配音都混在这一条音轨里。");
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") setMessage("导出停了，没有入账。");
       else setMessage(error instanceof Error ? error.message : "导出失败，没有入账。");
@@ -102,13 +109,14 @@ export function ExportPanel({ project }: { project: Project }) {
 
   return (
     <div className="grid gap-4">
-      <p className="text-pretty text-muted">封面单独导出，不扣额度。带字幕版烧大白字，无字幕版只留画面和配音。合成的男女声和自录都会混进成片。SRT 不扣额度。</p>
+      <p className="text-pretty text-muted">封面单独导出，不扣额度。成片默认是 MP4，1080×1920，带字幕版烧大白字。上传的关键帧、视频和配音不扣生成额度，只有导出成片才扣秒数。合成声、自录和上传会分开记在音轨来源里。</p>
       <div className="rounded-2xl border border-line bg-card p-3 text-sm">
         <p className="font-medium">导出前核对（不扣额度）</p>
         <p className="mt-1 tabular-nums">预计时长 {formatClock(seconds)} · 分辨率 1080×1920 · 字幕 {cueCount(project)} 条</p>
         <p className="mt-1">音轨来源：{audio}</p>
         <p className="mt-1 text-muted">文件大小要等成片生成才有。点导出才会扣导出秒数。{account.ready ? priceLabel(charge, account.left.export) : "账在读"}</p>
       </div>
+      {bare.length ? <Notice>第 {bare.join("、")} 镜还没有关键帧或视频，导出时会显示「未生成」。</Notice> : null}
       {blockers.length ? <Notice>{blockers.join("")}</Notice> : null}
       {pending ? <Notice>还有 {pending} 镜没质检。</Notice> : null}
       {needsConfirm ? (
@@ -131,11 +139,11 @@ export function ExportPanel({ project }: { project: Project }) {
       {message ? <Notice>{message}</Notice> : null}
       <div className="flex flex-wrap gap-2">
         <Button className="h-auto flex-col items-start py-2 text-left" disabled={busy} onClick={() => void run(true)}>
-          <span>导出带字幕</span>
+          <span>导出带字幕 MP4</span>
           <span className="text-xs font-normal">{account.ready ? priceLabel(charge, account.left.export) : "账在读"}</span>
         </Button>
         <Button className="h-auto flex-col items-start py-2 text-left" variant="line" disabled={busy} onClick={() => void run(false)}>
-          <span>导出无字幕</span>
+          <span>导出无字幕 MP4</span>
           <span className="text-xs font-normal">{account.ready ? priceLabel(charge, account.left.export) : "账在读"}</span>
         </Button>
         <Button variant="line" disabled={busy} onClick={downloadSrt}>下载 SRT</Button>

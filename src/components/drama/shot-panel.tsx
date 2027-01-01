@@ -1,16 +1,16 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { imageCharge, priceLabel, videoCharge, IMAGE_MODEL, VIDEO_MODEL } from "@/lib/drama/account";
 import { shotGenBrief } from "@/lib/drama/gen-brief";
 import { generateShotStill, startShotClip, takeShotClip } from "@/lib/drama/generate";
-import { effectiveHead, shotGaps } from "@/lib/drama/model";
-import { shrinkDataUrl } from "@/lib/drama/media";
+import { clipSpanNote, effectiveHead, shotGaps } from "@/lib/drama/model";
+import { blobToDataUrl, compressImage, shrinkDataUrl } from "@/lib/drama/media";
 import { useDesk } from "@/lib/drama/store";
 import type { Beat, Project, Shot } from "@/lib/drama/types";
 import { Button, Dialog, Field, Notice, areaClass, inputClass } from "./ui";
 
 const BEATS: Beat[] = ["起", "承", "转", "收"];
 
-export function ShotPanel({ project, shot, onOpenAsset, onJump, genAsk = 0 }: { project: Project; shot: Shot | null; onOpenAsset?: (focus: "cast" | "props" | "scenes") => void; onJump?: (field: string) => void; genAsk?: number }) {
+export function ShotPanel({ project, shot, onOpenAsset, onJump, genAsk = 0, onGenAskHandled }: { project: Project; shot: Shot | null; onOpenAsset?: (focus: "cast" | "props" | "scenes") => void; onJump?: (field: string) => void; genAsk?: number; onGenAskHandled?: () => void }) {
   const desk = useDesk();
   if (!shot) {
     return (
@@ -46,7 +46,8 @@ export function ShotPanel({ project, shot, onOpenAsset, onJump, genAsk = 0 }: { 
         <Button variant="line" onClick={() => desk.moveShot(project.id, shot.id, 1)}>下移</Button>
         <Button variant="danger" onClick={() => desk.deleteShot(project.id, shot.id)}>删除这镜</Button>
       </div>
-      <GenerateBox project={project} shot={shot} index={index} genAsk={genAsk} />
+      <GenerateBox project={project} shot={shot} index={index} genAsk={genAsk} onGenAskHandled={onGenAskHandled} />
+      <ShotMedia projectId={project.id} shot={shot} />
       <Field label="时长（秒）">
         <input id="field-duration" className={inputClass} type="number" min={0.5} max={60} step={0.5} value={shot.duration} onChange={(event) => desk.updateShot(project.id, shot.id, { duration: Number(event.target.value) })} />
       </Field>
@@ -140,12 +141,15 @@ export function ShotPanel({ project, shot, onOpenAsset, onJump, genAsk = 0 }: { 
   );
 }
 
-function GenerateBox({ project, shot, index, genAsk }: { project: Project; shot: Shot; index: number; genAsk: number }) {
+function GenerateBox({ project, shot, index, genAsk, onGenAskHandled }: { project: Project; shot: Shot; index: number; genAsk: number; onGenAskHandled?: () => void }) {
   const desk = useDesk();
   const brief = shotGenBrief(project, index);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState("");
   const [pending, setPending] = useState<"image" | "video" | null>(null);
+  const [armScene, setArmScene] = useState(false);
+  const handled = useRef(onGenAskHandled);
+  handled.current = onGenAskHandled;
   const title = project.coverTitle || project.title;
   const imagePrice = imageCharge();
   const videoPrice = videoCharge(shot.duration);
@@ -156,7 +160,10 @@ function GenerateBox({ project, shot, index, genAsk }: { project: Project; shot:
   const sceneMissing = brief.slots.some((slot) => slot.group === "场景" && slot.state === "missing");
 
   useEffect(() => {
-    if (genAsk > 0) setPending("image");
+    if (genAsk <= 0) return;
+    setArmScene(false);
+    setPending("image");
+    handled.current?.();
   }, [genAsk]);
 
   async function still() {
@@ -301,7 +308,14 @@ function GenerateBox({ project, shot, index, genAsk }: { project: Project; shot:
           <p className="text-sm text-muted">还没有生成记录。打开确认面板不会扣额度。</p>
         )}
       </div>
-      <Dialog open={!!pending} title={pending === "video" ? "确认生成视频" : "确认生成画面"} onClose={() => setPending(null)}>
+      <Dialog
+        open={!!pending}
+        title={pending === "video" ? "确认生成视频" : "确认生成画面"}
+        onClose={() => {
+          setPending(null);
+          setArmScene(false);
+        }}
+      >
         <div className="grid gap-3">
           <p className="text-sm">模型 {model}</p>
           <p className="text-sm tabular-nums">{account.ready ? priceLabel(asking, left) : "账还在读，确认键不会提交。"}</p>
@@ -315,18 +329,156 @@ function GenerateBox({ project, shot, index, genAsk }: { project: Project; shot:
           </ul>
           <p className="text-sm text-muted">缺的是红色。取消不扣额度，确认后才提交。</p>
           <div className="flex flex-wrap gap-2">
-            <Button variant="line" onClick={() => setPending(null)}>取消（不扣额度）</Button>
+            <Button variant="line" onClick={() => { setPending(null); setArmScene(false); }}>取消（不扣额度）</Button>
             <Button
               disabled={!account.ready || !!account.error || asking.amount > left}
-              onClick={() => void (pending === "video" ? clip() : still())}
+              onClick={() => {
+                if (sceneMissing && !armScene) {
+                  setArmScene(true);
+                  return;
+                }
+                void (pending === "video" ? clip() : still());
+              }}
             >
-              {sceneMissing ? "缺场景，仍然提交" : "确认提交"}
+              {sceneMissing ? (armScene ? "再确认一次，会扣额度" : "缺场景，仍然提交") : "确认提交"}
             </Button>
           </div>
         </div>
       </Dialog>
     </div>
   );
+}
+
+function ShotMedia({ projectId, shot }: { projectId: string; shot: Shot }) {
+  const desk = useDesk();
+  const [message, setMessage] = useState("");
+  const [clipSeconds, setClipSeconds] = useState(0);
+  useEffect(() => {
+    if (!shot.clipDataUrl) {
+      setClipSeconds(0);
+      return;
+    }
+    const video = document.createElement("video");
+    video.preload = "metadata";
+    video.onloadedmetadata = () => setClipSeconds(Number.isFinite(video.duration) ? video.duration : 0);
+    video.onerror = () => setClipSeconds(0);
+    video.src = shot.clipDataUrl;
+    return () => {
+      video.removeAttribute("src");
+    };
+  }, [shot.clipDataUrl]);
+  const note = clipSpanNote(clipSeconds, shot.duration);
+
+  async function uploadStill(file: File) {
+    if (!file.type.startsWith("image/")) {
+      setMessage("关键帧要是图片。");
+      return;
+    }
+    if (file.size > 32 * 1024 * 1024) {
+      setMessage("这张图超过 32MB，没有收。");
+      return;
+    }
+    try {
+      const url = await compressImage(file, 1080);
+      const error = desk.updateShot(projectId, shot.id, { stillDataUrl: url });
+      setMessage(error || "关键帧已换上。预览和导出会用这张图，不扣额度。");
+    } catch {
+      setMessage("关键帧没读上。");
+    }
+  }
+
+  async function uploadClip(file: File) {
+    const named = /\.(mp4|webm)$/i.test(file.name) || /mp4|webm/i.test(file.type);
+    if (!named) {
+      setMessage("视频只收 MP4 和 WebM。");
+      return;
+    }
+    if (file.size > 32 * 1024 * 1024) {
+      setMessage("这段视频超过 32MB，没有收。");
+      return;
+    }
+    try {
+      const url = await blobToDataUrl(file);
+      const seconds = await measureVideo(url);
+      const error = desk.updateShot(projectId, shot.id, { clipDataUrl: url });
+      const fit = clipSpanNote(seconds, shot.duration);
+      setMessage(error || `视频已换上，不扣额度。${fit || "时长和这一镜差不多。"} 同一镜有关键帧时，预览和导出优先用视频。`);
+    } catch {
+      setMessage("视频没读上。");
+    }
+  }
+
+  return (
+    <div className="grid gap-3 rounded-2xl border border-line bg-card p-3">
+      <h3 className="font-serif text-xl">外部素材</h3>
+      <p className="text-sm text-pretty text-muted">关键帧和视频在外面做好再传进来。上传不扣额度。有视频时优先用视频，没有视频才用关键帧。</p>
+      {message ? <Notice>{message}</Notice> : null}
+      {shot.stillDataUrl ? <img src={shot.stillDataUrl} alt="这一镜的关键帧" className="aspect-[9/16] w-28 rounded-lg object-cover" /> : <p className="text-sm text-muted">还没有关键帧。没有画面时预览会写「未生成」。</p>}
+      <div className="flex flex-wrap gap-2">
+        <Button variant="line" onClick={() => document.getElementById(`still-file-${shot.id}`)?.click()}>{shot.stillDataUrl ? "替换关键帧" : "上传关键帧"}</Button>
+        {shot.stillDataUrl ? (
+          <Button
+            variant="ghost"
+            onClick={() => {
+              const error = desk.updateShot(projectId, shot.id, { stillDataUrl: null });
+              setMessage(error || "关键帧已去掉。");
+            }}
+          >
+            删除关键帧
+          </Button>
+        ) : null}
+        <input
+          id={`still-file-${shot.id}`}
+          className="hidden"
+          type="file"
+          accept="image/*"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) void uploadStill(file);
+          }}
+        />
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="line" onClick={() => document.getElementById(`clip-file-${shot.id}`)?.click()}>{shot.clipDataUrl ? "替换视频" : "上传视频"}</Button>
+        {shot.clipDataUrl ? (
+          <Button
+            variant="ghost"
+            onClick={() => {
+              const error = desk.updateShot(projectId, shot.id, { clipDataUrl: null });
+              setMessage(error || "视频已去掉。");
+            }}
+          >
+            删除视频
+          </Button>
+        ) : null}
+        <input
+          id={`clip-file-${shot.id}`}
+          className="hidden"
+          type="file"
+          accept="video/mp4,video/webm,.mp4,.webm"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) void uploadClip(file);
+          }}
+        />
+      </div>
+      {shot.clipDataUrl ? <p className="text-sm text-muted">这一镜有视频。预览点播放就能看，导出用这段画面。</p> : null}
+      {note ? <Notice>{note}</Notice> : null}
+      {shot.clipDataUrl && shot.stillDataUrl ? <p className="text-sm text-muted">同一镜有关键帧和视频时，优先用视频。</p> : null}
+    </div>
+  );
+}
+
+function measureVideo(url: string) {
+  return new Promise<number>((resolve) => {
+    const video = document.createElement("video");
+    video.preload = "metadata";
+    video.onloadedmetadata = () => resolve(Number.isFinite(video.duration) ? video.duration : 0);
+    video.onerror = () => resolve(0);
+    video.src = url;
+  });
 }
 
 export function GapNote({ project, index, onJump }: { project: Project; index: number; onJump?: (field: string) => void }) {

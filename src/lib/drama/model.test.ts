@@ -7,6 +7,7 @@ import {
   addShot,
   audioDigest,
   audioTracks,
+  clipSpanNote,
   commitImport,
   conflictGaps,
   createProject,
@@ -205,6 +206,7 @@ describe("subtitles and generation brief", () => {
               lines: [
                 { ...item.lines[0], audioDataUrl: "data:audio/mpeg;base64,aaa", audioFrom: "tts" as const },
                 { ...item.lines[0], id: "mic", audioDataUrl: "data:audio/webm;base64,bbb", audioFrom: "mic" as const, speakerId: project.characters[1]?.id ?? null },
+                { ...item.lines[0], id: "file", audioDataUrl: "data:audio/wav;base64,ccc", audioFrom: "file" as const },
               ],
             }
           : item,
@@ -213,6 +215,10 @@ describe("subtitles and generation brief", () => {
     const digest = audioDigest(audioTracks(withAudio));
     assert.match(digest, /合成女声：第 1 镜/);
     assert.match(digest, /自录：第 1 镜/);
+    assert.match(digest, /上传：第 1 镜/);
+    assert.match(clipSpanNote(6, 4), /裁到分镜时长/);
+    assert.match(clipSpanNote(1, 4), /停在最后一帧/);
+    assert.equal(clipSpanNote(4, 4), "");
     const lockedScene = patchScene([project], project.id, project.scenes[0].id, { locked: true });
     assert.equal(lockedScene.ok, true);
     if (!lockedScene.ok) return;

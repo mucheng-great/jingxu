@@ -88,8 +88,14 @@ export function safeFileName(value: string) {
 
 export function syncClip(video: HTMLVideoElement, local: number, playing: boolean) {
   video.muted = true;
-  const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : local + 0.05;
-  const target = Math.min(Math.max(0, local), Math.max(0, dur - 0.04));
+  const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+  if (dur > 0 && local >= dur - 0.05) {
+    const end = Math.max(0, dur - 0.04);
+    if (!video.paused) video.pause();
+    if (video.readyState >= 1 && Math.abs(video.currentTime - end) > 0.08) video.currentTime = end;
+    return video.readyState >= 2 ? video : null;
+  }
+  const target = dur > 0 ? Math.min(Math.max(0, local), Math.max(0, dur - 0.04)) : Math.max(0, local);
   if (playing) {
     if (video.paused) {
       if (Math.abs(video.currentTime - target) > 0.2) video.currentTime = target;

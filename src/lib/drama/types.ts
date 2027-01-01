@@ -1,7 +1,7 @@
 export type VoiceGender = "female" | "male";
 export type Beat = "起" | "承" | "转" | "收";
 export type QcStatus = "pending" | "passed" | "rejected";
-export type AudioFrom = "mic" | "tts" | null;
+export type AudioFrom = "mic" | "tts" | "file" | null;
 export type LedgerKind = "export" | "image" | "video" | "voice" | "cover";
 
 export type Character = {

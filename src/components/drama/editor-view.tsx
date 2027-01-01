@@ -36,15 +36,20 @@ export function EditorView({ projectId }: { projectId: string }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [genAsk, setGenAsk] = useState(0);
   const tabsRef = useRef<HTMLDivElement>(null);
-  const [tabMore, setTabMore] = useState(false);
+  const [tabEdge, setTabEdge] = useState<"none" | "left" | "right" | "both">("none");
 
   useEffect(() => {
     const el = tabsRef.current;
     if (!el) return;
     const measure = () => {
       const narrow = window.innerWidth <= 399;
-      const more = el.scrollWidth - el.scrollLeft - el.clientWidth > 8;
-      setTabMore(narrow && more);
+      if (!narrow) {
+        setTabEdge("none");
+        return;
+      }
+      const left = el.scrollLeft > 8;
+      const right = el.scrollWidth - el.scrollLeft - el.clientWidth > 8;
+      setTabEdge(left && right ? "both" : left ? "left" : right ? "right" : "none");
     };
     measure();
     el.addEventListener("scroll", measure, { passive: true });
@@ -96,7 +101,18 @@ export function EditorView({ projectId }: { projectId: string }) {
 
   function revealTab(id: string) {
     if (window.innerWidth > 399) return;
-    window.setTimeout(() => document.getElementById(`tab-${id}`)?.scrollIntoView({ inline: "nearest", block: "nearest" }), 0);
+    window.setTimeout(() => {
+      const scroller = tabsRef.current;
+      const el = document.getElementById(`tab-${id}`);
+      if (!scroller || !el) return;
+      const pad = 36;
+      const start = el.offsetLeft - pad;
+      const end = el.offsetLeft + el.offsetWidth + pad;
+      const viewStart = scroller.scrollLeft;
+      const viewEnd = viewStart + scroller.clientWidth;
+      if (start < viewStart) scroller.scrollLeft = Math.max(0, start);
+      else if (end > viewEnd) scroller.scrollLeft = end - scroller.clientWidth;
+    }, 0);
   }
 
   function jumpField(field: string) {
@@ -139,7 +155,7 @@ export function EditorView({ projectId }: { projectId: string }) {
           />
         </div>
         <section className="min-w-0 px-4 pb-16">
-          <div ref={tabsRef} className={`sticky top-0 z-10 -mx-4 flex gap-1.5 overflow-x-auto bg-paper px-4 py-2 [scrollbar-width:none] ${tabMore ? "tab-fade" : ""}`}>
+          <div ref={tabsRef} className={`sticky top-0 z-10 -mx-4 flex gap-1.5 overflow-x-auto bg-paper px-4 py-2 [scrollbar-width:none] ${tabEdge === "both" ? "tab-fade-both" : tabEdge === "left" ? "tab-fade-left" : tabEdge === "right" ? "tab-fade-right" : ""}`}>
             {TABS.map(([id, label]) => (
               <Button id={`tab-${id}`} key={id} className="shrink-0 whitespace-nowrap px-3 text-[13px]" variant={tab === id ? "ink" : "line"} onClick={() => { setTab(id); revealTab(id); }}>{label}</Button>
             ))}
@@ -158,6 +174,7 @@ export function EditorView({ projectId }: { projectId: string }) {
               }}
               onJump={jumpField}
               genAsk={genAsk}
+              onGenAskHandled={() => setGenAsk(0)}
             />
           ) : null}
           {tab === "voice" ? <VoicePanel project={project} shot={shot} /> : null}

@@ -3,7 +3,7 @@ import { Mic, Square } from "lucide-react";
 import { priceLabel, voiceCharge } from "@/lib/drama/account";
 import { useClock } from "@/lib/drama/clock";
 import { synthesizeLine } from "@/lib/drama/generate";
-import { formatFilm, glueCue, locate, shotStart, tenth, voiceLabel } from "@/lib/drama/model";
+import { audioFromLabel, formatFilm, glueCue, locate, shotStart, tenth, voiceLabel } from "@/lib/drama/model";
 import { blobToDataUrl, preferredMime } from "@/lib/drama/media";
 import { useDesk } from "@/lib/drama/store";
 import type { Line, Project, Shot } from "@/lib/drama/types";
@@ -109,9 +109,38 @@ export function VoicePanel({ project, shot }: { project: Project; shot: Shot | n
     void audio.play().catch(() => setMessage("这句试听被浏览器拦住了。"));
   }
 
+  async function uploadAudio(line: Line, file: File) {
+    const named = /\.(wav|mp3)$/i.test(file.name) || /wav|mpeg|mp3/i.test(file.type);
+    if (!named) {
+      setMessage("只收 WAV 和 MP3。");
+      return;
+    }
+    if (file.size > 32 * 1024 * 1024) {
+      setMessage("这个音频超过 32MB，没有收。");
+      return;
+    }
+    useClock.getState().setPlaying(false);
+    setBusyId(line.id);
+    try {
+      const dataUrl = await blobToDataUrl(file);
+      const measured = await measure(dataUrl);
+      if (!(measured > 0)) {
+        setMessage("这段音频读不出时长，没有收。");
+        return;
+      }
+      const glued = glueCue({ ...line, audioDataUrl: dataUrl, audioDuration: measured, audioFrom: "file", audioAt: line.subIn }, shot!.duration);
+      desk.updateLine(project.id, shot!.id, line.id, glued);
+      setMessage(`上传的配音已对齐，不扣额度。全片 ${formatFilm(origin + glued.subIn)} 到 ${formatFilm(origin + glued.subOut)}。导出时记为上传。`);
+    } catch {
+      setMessage("音频没读上。");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   return (
     <div className="grid gap-4">
-      <p className="text-sm text-pretty text-muted">女声固定 Ara，男声固定 Leo。合成或自录都会进成片，不再只靠浏览器念。字幕时间是全片时间，从封面第 0 秒算起，并贴着配音。</p>
+      <p className="text-sm text-pretty text-muted">女声固定 Ara，男声固定 Leo。合成、自录或上传的 WAV、MP3 都会进成片。上传不扣额度。字幕时间是全片时间，从封面第 0 秒算起，并贴着配音。</p>
       {message ? <Notice>{message}</Notice> : null}
       <Button variant="line" onClick={() => setMessage(desk.addLine(project.id, shot.id) || "加了一句。")}>加一句台词</Button>
       {shot.lines.map((line, lineIndex) => {
@@ -161,7 +190,7 @@ export function VoicePanel({ project, shot }: { project: Project; shot: Shot | n
                 />
               </Field>
             </div>
-            <p className="text-xs text-muted">配音起点 {formatFilm(origin + line.audioAt)}{line.audioFrom === "tts" ? " · 合成声" : line.audioFrom === "mic" ? " · 自录" : " · 还没有声音"}</p>
+            <p className="text-xs text-muted">配音起点 {formatFilm(origin + line.audioAt)} · {audioFromLabel(line.audioFrom)}</p>
             <div className="flex flex-wrap gap-2">
               <Button variant={recordingId === line.id ? "primary" : "line"} onClick={() => void toggleRecord(line)}>
                 {recordingId === line.id ? <Square className="size-4" /> : <Mic className="size-4" />}
@@ -171,6 +200,20 @@ export function VoicePanel({ project, shot }: { project: Project; shot: Shot | n
                 <span>{busyId === line.id ? "合成中" : `合成${speaker ? fixedVoiceLabel(speaker.voice) : "配音"}进成片`}</span>
                 <span className="text-xs font-normal">{account.ready ? priceLabel(voicePrice, account.left.voice) : "账在读"}</span>
               </Button>
+              <Button variant="line" onClick={() => document.getElementById(`audio-file-${line.id}`)?.click()}>
+                {line.audioFrom === "file" ? "替换音频" : "上传音频"}
+              </Button>
+              <input
+                id={`audio-file-${line.id}`}
+                className="hidden"
+                type="file"
+                accept="audio/wav,audio/mpeg,audio/mp3,.wav,.mp3"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = "";
+                  if (file) void uploadAudio(line, file);
+                }}
+              />
               <Button variant="line" onClick={() => preview(line)}>试听这句</Button>
               {line.audioDataUrl ? (
                 <Button variant="ghost" onClick={() => desk.updateLine(project.id, shot.id, line.id, { audioDataUrl: null, audioDuration: 0, audioFrom: null })}>去掉配音</Button>
