@@ -1,0 +1,41 @@
+@import "tailwindcss";
+
+@theme {
+  --color-paper: #f4efe6;
+  --color-ink: #1c1712;
+  --color-muted: #6f655c;
+  --color-line: #e4d8c8;
+  --color-card: #fbf7f1;
+  --color-cinnabar: #b8432f;
+  --color-on-cinnabar: #fff8f4;
+  --font-serif: "Iowan Old Style", "Palatino Linotype", "Songti SC", "Noto Serif SC", serif;
+}
+
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+  html,
+  body {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-family: "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", sans-serif;
+  }
+  h1,
+  h2,
+  h3,
+  .font-serif {
+    font-family: var(--font-serif);
+  }
+}
+
+.frame-916 {
+  aspect-ratio: 9 / 16;
+  height: min(62dvh, 640px);
+  width: auto;
+  max-width: 100%;
+  background: #1c1712;
+  border-radius: 18px;
+  box-shadow: 0 16px 40px rgba(28, 23, 18, 0.16);
+}
